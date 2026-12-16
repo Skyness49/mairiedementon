@@ -38,7 +38,7 @@ function req(method, p, { body, headers = {}, raw = false } = {}) {
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-'));
   proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: dir, CODE_OPERATEUR: CODE, NODE_ENV: 'test' },
+    env: { ...process.env, PORT: String(PORT), LISTEN_HOST: '127.0.0.1', DATA_DIR: dir, CODE_OPERATEUR: CODE, NODE_ENV: 'test' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 50; i++) {
