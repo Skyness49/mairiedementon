@@ -3,54 +3,62 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0A1424">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
-<title>Écran public — Temps de parole · Menton</title>
+<title>Temps de parole · Conseil municipal de Menton</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 <link rel="icon" type="image/png" href="/img/icon-192.png">
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/ecran.css">
 <script src="/commun.js" defer></script>
 <script src="/ecran.js" defer></script>
 </head>
-<body class="ecran">
-  <header class="e-tete">
-    <div class="marque">
-      <img src="/img/blason.png" alt="Ville de Menton" class="blason" width="400" height="312">
-      <div>
-        <div class="marque-titre">Ville de Menton</div>
-        <div class="marque-sous" id="e-seance">Conseil municipal</div>
-      </div>
+<body>
+  <header class="entete">
+    <img src="/img/logo.png" alt="Ville de Menton" class="logo" width="600" height="586">
+    <div class="seance">
+      <h1 id="titre">Conseil municipal</h1>
+      <p id="date"></p>
     </div>
-    <div class="e-droite">
-      <span id="e-statut" class="pastille" role="status" hidden><span class="point"></span><span id="e-statut-texte"></span></span>
-      <span id="e-horloge" class="e-horloge"></span>
-      <button id="e-plein" class="btn-rond sombre" type="button" aria-label="Plein écran">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
+    <div class="heure">
+      <span id="horloge"></span>
+      <span id="coupure" class="coupure" role="status" hidden>Connexion perdue, reconnexion en cours</span>
+      <button id="plein-ecran" class="plein-ecran" type="button">Plein écran</button>
     </div>
   </header>
 
-  <main class="e-scene">
-    <section id="e-vedette" class="e-vedette" aria-live="polite">
-      <div class="e-vedette-tete">
-        <span class="badge-direct">En parole</span>
-        <span id="v-role" class="e-role"></span>
+  <main class="scene">
+    <section class="parole" aria-live="polite">
+      <div id="actif" hidden>
+        <p class="parole-etiquette">À la parole</p>
+        <h2 id="actif-nom" class="parole-nom"></h2>
+        <p id="actif-temps" class="parole-temps" aria-live="off"></p>
+        <div id="limite" class="limite" hidden>
+          <div class="limite-trait"><div id="limite-rempli" class="limite-rempli"></div></div>
+          <p id="limite-texte" class="limite-texte"></p>
+        </div>
       </div>
-      <h1 id="v-nom" class="e-nom"></h1>
-      <div id="v-temps" class="e-temps" aria-live="off"></div>
-      <div id="v-label" class="e-label"></div>
-      <div class="jauge e-jauge"><div id="v-barre" class="jauge-remplie"></div></div>
+      <div id="repos">
+        <h2 id="repos-titre" class="repos-titre">La séance n’a pas encore commencé</h2>
+        <p id="repos-detail" class="repos-detail"></p>
+      </div>
     </section>
-    <section id="e-attente" class="e-attente" hidden>
-      <img src="/img/blason.png" alt="" class="e-attente-blason" width="400" height="312">
-      <p class="e-attente-titre">Séance du conseil municipal</p>
-      <p id="e-attente-texte" class="e-attente-texte">En attente de la prochaine prise de parole</p>
+
+    <section class="cumul" aria-labelledby="cumul-titre">
+      <h2 id="cumul-titre" class="cumul-titre">Temps de parole cumulé</h2>
+      <table class="tableau">
+        <tbody id="lignes"></tbody>
+        <tfoot>
+          <tr class="total">
+            <th scope="row">Total de la séance</th>
+            <td id="total"></td>
+          </tr>
+        </tfoot>
+      </table>
     </section>
-    <section id="e-groupes" class="e-groupes" aria-label="Temps par groupe"></section>
   </main>
 </body>
 </html>

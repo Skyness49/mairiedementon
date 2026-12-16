@@ -3,100 +3,117 @@
 
 const $ = s => document.querySelector(s);
 const { el, fmt } = TP;
-const tuiles = new Map();
+const lignes = new Map(); // id du groupe -> éléments de sa ligne
 let ordre = '';
 
-function rendre(e) {
-  $('#e-seance').textContent = e.seance.titre || 'Conseil municipal';
-  const cle = e.groupes.map(g => g.id).join(',');
-  if (cle !== ordre) {
-    ordre = cle;
-    tuiles.clear();
-    $('#e-groupes').replaceChildren(...e.groupes.map(g => {
-      const r = {};
-      r.nom = el('div', { class: 't-nom' });
-      r.temps = el('div', { class: 't-temps' });
-      r.label = el('div', { class: 't-label' });
-      r.barre = el('div', { class: 'jauge-remplie' });
-      r.jauge = el('div', { class: 'jauge' }, r.barre);
-      r.tuile = el('div', { class: 'tuile' }, el('div', { class: 't-tete' }, el('span', { class: 'pastille-couleur', 'aria-hidden': 'true' }), r.nom), r.temps, r.label, r.jauge);
-      tuiles.set(g.id, r);
-      return r.tuile;
-    }));
-  }
-  for (const g of e.groupes) {
-    const r = tuiles.get(g.id);
-    r.tuile.style.setProperty('--g', g.couleur);
-    r.tuile.classList.toggle('active', !!(e.actif && e.actif.groupeId === g.id));
-    r.nom.textContent = g.nom;
-  }
-  const actif = e.actif && e.groupes.find(g => g.id === e.actif.groupeId);
-  document.body.classList.toggle('en-parole', !!actif);
-  $('#e-vedette').hidden = !actif;
-  $('#e-attente').hidden = !!actif;
-  $('#e-groupes').dataset.n = e.groupes.length;
-  if (actif) {
-    $('#e-vedette').style.setProperty('--g', actif.couleur);
-    $('#v-nom').textContent = actif.nom;
-    $('#v-role').textContent = actif.role === 'majorite' ? 'Majorité' : 'Opposition';
-  }
-  $('#e-attente-texte').textContent = e.seance.debut ? 'Parole suspendue' : 'En attente de l’ouverture de la séance';
-  tic();
+function dateSeance(e) {
+  const d = new Date(e.seance.debut || TP.now());
+  const jour = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
+  return `Séance du ${jour}`;
 }
 
-function calcul(g, e, t) {
-  const u = TP.utilise(g, e, t);
-  const alloue = g.alloueS * 1000;
-  // Le chronomètre part toujours de 0 ; la limite éventuelle n'est qu'un repère.
-  if (!alloue) return { texte: fmt(u), label: '', pct: 0, etat: '', limite: false };
-  const reste = alloue - u;
-  if (reste >= 0) return { texte: fmt(u), label: `limite ${fmt(alloue)}`, pct: Math.min(100, u / alloue * 100), etat: reste <= 60000 ? 'alerte' : '', limite: true };
-  return { texte: fmt(u), label: `limite dépassée de ${fmt(-reste)}`, pct: 100, etat: 'depasse', limite: true };
+function construireLignes(e) {
+  lignes.clear();
+  $('#lignes').replaceChildren(...e.groupes.map(g => {
+    const r = {};
+    r.pastille = el('span', { class: 'pastille', 'aria-hidden': 'true' });
+    r.nom = el('span');
+    r.sieges = el('span', { class: 'sieges' });
+    r.temps = el('td');
+    r.ligne = el('tr', {}, el('th', { scope: 'row' }, r.pastille, r.nom, r.sieges), r.temps);
+    lignes.set(g.id, r);
+    return r.ligne;
+  }));
+}
+
+function rendre(e) {
+  $('#titre').textContent = e.seance.titre || 'Conseil municipal';
+  $('#date').textContent = dateSeance(e);
+  const cle = e.groupes.map(g => g.id).join(',');
+  if (cle !== ordre) { ordre = cle; construireLignes(e); }
+
+  for (const g of e.groupes) {
+    const r = lignes.get(g.id);
+    r.pastille.style.setProperty('--g', g.couleur);
+    r.nom.textContent = g.nom;
+    r.sieges.textContent = `${g.role === 'majorite' ? 'Majorité' : 'Opposition'}, ${g.sieges} élu${g.sieges > 1 ? 's' : ''}`;
+    r.ligne.classList.toggle('active', !!(e.actif && e.actif.groupeId === g.id));
+  }
+
+  const actif = e.actif && e.groupes.find(g => g.id === e.actif.groupeId);
+  $('#actif').hidden = !actif;
+  $('#repos').hidden = !!actif;
+  if (actif) {
+    $('#actif-nom').textContent = actif.nom;
+  } else if (!e.seance.debut) {
+    $('#repos-titre').textContent = 'La séance n’a pas encore commencé';
+    $('#repos-detail').textContent = '';
+  } else {
+    $('#repos-titre').textContent = 'Aucun groupe n’a la parole';
+    const der = e.journal[e.journal.length - 1];
+    $('#repos-detail').textContent = der ? `Dernière intervention : ${der.groupe}, ${fmt(der.dureeMs)}` : '';
+  }
+  tic();
 }
 
 function tic() {
   const e = TP.etat;
   if (!e) return;
   const t = TP.now();
+  let total = 0;
   for (const g of e.groupes) {
-    const r = tuiles.get(g.id);
+    const r = lignes.get(g.id);
     if (!r) continue;
-    const c = calcul(g, e, t);
-    if (r.temps.textContent !== c.texte) r.temps.textContent = c.texte;
-    r.label.textContent = c.label;
-    r.tuile.dataset.temps = c.etat;
-    r.barre.style.setProperty('width', `${c.pct}%`);
-    r.jauge.hidden = !c.limite;
+    const u = TP.utilise(g, e, t);
+    total += u;
+    const texte = fmt(u);
+    if (r.temps.textContent !== texte) r.temps.textContent = texte;
+    r.ligne.classList.toggle('depasse', !!g.alloueS && u > g.alloueS * 1000);
   }
+  $('#total').textContent = fmt(total);
+
   const actif = e.actif && e.groupes.find(g => g.id === e.actif.groupeId);
   if (actif) {
-    const c = calcul(actif, e, t);
-    const v = $('#v-temps');
-    if (v.textContent !== c.texte) v.textContent = c.texte;
-    $('#v-label').textContent = c.label;
-    $('#e-vedette').dataset.temps = c.etat;
-    $('#v-barre').style.setProperty('width', `${c.pct}%`);
-    $('#v-barre').parentElement.hidden = !c.limite;
+    const u = TP.utilise(actif, e, t);
+    const texte = fmt(u);
+    const temps = $('#actif-temps');
+    if (temps.textContent !== texte) { temps.textContent = texte; temps.classList.toggle('long', texte.length > 5); }
+    const limite = actif.alloueS * 1000;
+    $('#limite').hidden = !limite;
+    $('#actif').classList.toggle('depasse', !!limite && u > limite);
+    if (limite) {
+      $('#limite-rempli').style.setProperty('width', `${Math.min(100, u / limite * 100)}%`);
+      $('#limite-texte').textContent = u > limite ? `Limite de ${fmt(limite)} dépassée de ${fmt(u - limite)}` : `Limite : ${fmt(limite)}`;
+    }
   }
-  $('#e-horloge').textContent = TP.horloge(t);
+  $('#horloge').textContent = TP.horloge(t);
 }
 
 let derniere = 0;
 function boucle(ts) { if (ts - derniere > 200) { derniere = ts; tic(); } requestAnimationFrame(boucle); }
 
-TP.onStatut(s => {
-  $('#e-statut').dataset.etat = s;
-  $('#e-statut').hidden = s !== 'hors-ligne'; // n'apparaît qu'en cas de coupure
-  $('#e-statut-texte').textContent = 'Reconnexion…';
-});
+TP.onStatut(s => { $('#coupure').hidden = s !== 'hors-ligne'; });
 TP.onEtat(rendre);
 TP.connecter();
 requestAnimationFrame(boucle);
 
-$('#e-plein').addEventListener('click', () => {
-  const d = document.documentElement;
-  if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-  else (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d);
+// Plein écran (projecteur, TV) : le bouton disparaît une fois en plein écran.
+const racine = document.documentElement;
+const pleinPossible = !!(racine.requestFullscreen || racine.webkitRequestFullscreen);
+const enPlein = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function majBouton() { $('#plein-ecran').hidden = !pleinPossible || enPlein(); }
+$('#plein-ecran').addEventListener('click', () => {
+  (racine.requestFullscreen || racine.webkitRequestFullscreen).call(racine);
   TP.garderEveille();
 });
-if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) $('#e-plein').hidden = true;
+document.addEventListener('fullscreenchange', majBouton);
+document.addEventListener('webkitfullscreenchange', majBouton);
+majBouton();
+
+// En projection, le pointeur de la souris disparaît après 3 secondes d'immobilité.
+let minuterie;
+addEventListener('pointermove', () => {
+  document.body.classList.remove('curseur-cache');
+  clearTimeout(minuterie);
+  minuterie = setTimeout(() => document.body.classList.add('curseur-cache'), 3000);
+}, { passive: true });
