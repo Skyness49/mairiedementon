@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { defaultState, PALETTE } = require('./lib/defaults');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '::'; // IPv4 + IPv6 (localhost = ::1 sous Alpine)
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PROD = process.env.NODE_ENV === 'production';
