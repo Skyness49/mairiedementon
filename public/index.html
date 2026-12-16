@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Temps de parole">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="robots" content="noindex, nofollow">
+<title>Temps de parole — Ville de Menton</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/img/icon-180.png">
+<link rel="icon" type="image/png" href="/img/icon-192.png">
+<link rel="stylesheet" href="/app.css">
+<script src="/commun.js" defer></script>
+<script src="/operateur.js" defer></script>
+</head>
+<body class="operateur">
+
+<!-- Connexion -->
+<section id="connexion" class="connexion" hidden>
+  <form id="form-connexion" class="connexion-carte" autocomplete="on">
+    <img src="/img/logo.png" alt="Ville de Menton" class="connexion-logo" width="600" height="586">
+    <h1>Temps de parole</h1>
+    <p class="secondaire">Conseil municipal · Accès opérateur</p>
+    <label class="champ">
+      <span class="champ-label">Code opérateur</span>
+      <input id="code" name="password" type="password" autocomplete="current-password" required maxlength="200" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </label>
+    <p id="connexion-erreur" class="erreur" role="alert" hidden></p>
+    <button type="submit" class="btn btn-principal btn-large">Se connecter</button>
+    <a href="/ecran" class="lien">Ouvrir l’écran public (lecture seule)</a>
+  </form>
+</section>
+
+<!-- Application -->
+<div id="app" class="app" hidden>
+  <header class="barre">
+    <div class="marque">
+      <img src="/img/blason.png" alt="" class="blason" width="400" height="312">
+      <div>
+        <div class="marque-titre" id="titre-seance">Conseil municipal</div>
+        <div class="marque-sous">Ville de Menton · Temps de parole</div>
+      </div>
+    </div>
+    <div class="barre-centre">
+      <span id="statut" class="pastille" role="status" aria-live="polite"><span class="point"></span><span id="statut-texte">Connexion…</span></span>
+    </div>
+    <div class="barre-actions">
+      <span id="horloge" class="horloge" aria-label="Heure"></span>
+      <button id="btn-suspendre" class="btn btn-teinte" type="button" disabled>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.6" height="12" rx="1.2"/><rect x="9.4" y="2" width="3.6" height="12" rx="1.2"/></svg>
+        Tout suspendre
+      </button>
+      <button id="btn-menu" class="btn-rond" type="button" aria-label="Menu" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="grille" class="grille" aria-label="Groupes du conseil"></main>
+
+  <footer class="pied">
+    <div id="resume" class="resume"></div>
+    <button id="btn-journal" class="btn btn-discret" type="button">Journal de séance</button>
+  </footer>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- Menu -->
+<dialog id="dlg-menu" class="feuille feuille-menu" aria-label="Menu">
+  <div class="liste-menu">
+    <a class="item" href="/ecran" target="_blank" rel="noopener">Ouvrir l’écran public</a>
+    <button class="item" type="button" data-menu="journal">Journal de séance</button>
+    <button class="item" type="button" data-menu="reglages">Réglages des groupes</button>
+    <button class="item" type="button" data-menu="son"><span>Signal sonore</span><span id="etat-son" class="secondaire"></span></button>
+    <hr>
+    <button class="item" type="button" data-menu="nouvelle">Nouvelle séance…</button>
+    <hr>
+    <button class="item" type="button" data-menu="deconnexion">Déconnecter cet appareil</button>
+    <button class="item danger" type="button" data-menu="deconnecter-tout">Déconnecter tous les appareils…</button>
+  </div>
+</dialog>
+
+<!-- Actions d'un groupe -->
+<dialog id="dlg-groupe" class="feuille feuille-menu" aria-labelledby="dlg-groupe-titre">
+  <h2 id="dlg-groupe-titre" class="feuille-titre-petit"></h2>
+  <p class="secondaire petit">Corriger le temps utilisé</p>
+  <div class="correcteurs">
+    <button class="btn" type="button" data-delta="-60000">−1 min</button>
+    <button class="btn" type="button" data-delta="-10000">−10 s</button>
+    <button class="btn" type="button" data-delta="10000">+10 s</button>
+    <button class="btn" type="button" data-delta="60000">+1 min</button>
+  </div>
+  <div class="liste-menu">
+    <button class="item" type="button" data-g="orateur">Choisir l’orateur…</button>
+    <button class="item danger" type="button" data-g="zero">Remettre ce groupe à zéro…</button>
+  </div>
+</dialog>
+
+<!-- Orateur -->
+<dialog id="dlg-orateur" class="feuille" aria-labelledby="dlg-orateur-titre">
+  <div class="feuille-tete">
+    <button class="btn-texte" type="button" data-fermer>Annuler</button>
+    <h2 id="dlg-orateur-titre">Orateur</h2>
+    <span class="espace"></span>
+  </div>
+  <p id="orateur-groupe" class="secondaire centre"></p>
+  <div id="liste-orateurs" class="liste-orateurs" role="listbox" aria-label="Élus du groupe"></div>
+</dialog>
+
+<!-- Journal -->
+<dialog id="dlg-journal" class="feuille feuille-large" aria-labelledby="dlg-journal-titre">
+  <div class="feuille-tete">
+    <a class="btn-texte" href="/api/journal.csv" download>Exporter</a>
+    <h2 id="dlg-journal-titre">Journal de séance</h2>
+    <button class="btn-texte fort" type="button" data-fermer>OK</button>
+  </div>
+  <div id="journal-totaux" class="journal-totaux"></div>
+  <div id="journal-liste" class="journal-liste"></div>
+</dialog>
+
+<!-- Réglages -->
+<dialog id="dlg-reglages" class="feuille feuille-large" aria-labelledby="dlg-reglages-titre">
+  <form id="form-reglages" method="dialog">
+    <div class="feuille-tete">
+      <button class="btn-texte" type="button" data-fermer>Annuler</button>
+      <h2 id="dlg-reglages-titre">Réglages</h2>
+      <button class="btn-texte fort" type="submit">Enregistrer</button>
+    </div>
+    <div class="feuille-corps">
+      <label class="champ">
+        <span class="champ-label">Intitulé de la séance</span>
+        <input id="r-titre" type="text" maxlength="120">
+      </label>
+      <div id="r-groupes"></div>
+      <button id="r-ajouter" class="btn btn-discret btn-pleine" type="button">Ajouter un groupe</button>
+      <p class="secondaire petit">Temps alloué à 0 : chronomètre simple, sans limite. Les élus servent à désigner l’orateur.</p>
+      <p id="r-erreur" class="erreur" role="alert" hidden></p>
+    </div>
+  </form>
+</dialog>
+
+<!-- Confirmation -->
+<dialog id="dlg-confirmer" class="alerte" aria-labelledby="c-titre" aria-describedby="c-texte">
+  <h2 id="c-titre"></h2>
+  <p id="c-texte"></p>
+  <label id="c-champ" class="champ" hidden>
+    <span class="champ-label">Intitulé de la nouvelle séance</span>
+    <input id="c-saisie" type="text" maxlength="120">
+  </label>
+  <div class="alerte-boutons">
+    <button id="c-annuler" class="btn" type="button">Annuler</button>
+    <button id="c-ok" class="btn btn-danger" type="button"></button>
+  </div>
+</dialog>
+
+</body>
+</html>
