@@ -48,7 +48,7 @@
       </div>
     </div>
     <div class="barre-centre">
-      <span id="statut" class="pastille" role="status" aria-live="polite"><span class="point"></span><span id="statut-texte">Connexion…</span></span>
+      <span id="statut" class="pastille" role="status" aria-live="polite" hidden><span class="point"></span><span id="statut-texte"></span></span>
     </div>
     <div class="barre-actions">
       <span id="horloge" class="horloge" aria-label="Heure"></span>
@@ -98,20 +98,8 @@
     <button class="btn" type="button" data-delta="60000">+1 min</button>
   </div>
   <div class="liste-menu">
-    <button class="item" type="button" data-g="orateur">Choisir l’orateur…</button>
     <button class="item danger" type="button" data-g="zero">Remettre ce groupe à zéro…</button>
   </div>
-</dialog>
-
-<!-- Orateur -->
-<dialog id="dlg-orateur" class="feuille" aria-labelledby="dlg-orateur-titre">
-  <div class="feuille-tete">
-    <button class="btn-texte" type="button" data-fermer>Annuler</button>
-    <h2 id="dlg-orateur-titre">Orateur</h2>
-    <span class="espace"></span>
-  </div>
-  <p id="orateur-groupe" class="secondaire centre"></p>
-  <div id="liste-orateurs" class="liste-orateurs" role="listbox" aria-label="Élus du groupe"></div>
 </dialog>
 
 <!-- Journal -->
@@ -140,7 +128,7 @@
       </label>
       <div id="r-groupes"></div>
       <button id="r-ajouter" class="btn btn-discret btn-pleine" type="button">Ajouter un groupe</button>
-      <p class="secondaire petit">Temps alloué à 0 : chronomètre simple, sans limite. Les élus servent à désigner l’orateur.</p>
+      <p class="secondaire petit">Les chronomètres partent de 0. Limite à 0 : aucune limite. Avec une limite, le compteur passe à l’orange dans la dernière minute puis au rouge une fois dépassée.</p>
       <p id="r-erreur" class="erreur" role="alert" hidden></p>
     </div>
   </form>

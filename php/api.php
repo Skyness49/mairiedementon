@@ -9,6 +9,7 @@ require __DIR__ . '/lib/defauts.php';
 
 const SESSION_HEURES = 14;
 const FENETRE_ESSAIS = 900; // 15 min
+const MAX_ESSAIS = 10;      // par IP (plusieurs tablettes peuvent partager l'IP du Wi-Fi)
 const PALETTE = ['#1F5FA8', '#0E7C7B', '#7C3AED', '#B45309', '#BE123C', '#4D7C0F', '#475569', '#A16207'];
 
 $DATA = rtrim(getenv('DATA_DIR') ?: '/data', '/');
@@ -71,6 +72,12 @@ function lireEtat(): array {
     $e = $txt ? json_decode($txt, true) : null;
     if (!is_array($e) || !isset($e['groupes']) || !is_array($e['groupes'])) $e = etatParDefaut();
     $e['sessionGen'] = $e['sessionGen'] ?? 1;
+    if (($e['version'] ?? 1) < 2) { // v2 : chronos qui partent de 0 (sans limite par défaut), plus d'orateur
+        foreach ($e['groupes'] as $i => $g) { $e['groupes'][$i]['alloueS'] = 0; unset($e['groupes'][$i]['prochainOrateur'], $e['groupes'][$i]['elus'], $e['groupes'][$i]['tete']); }
+        if (!empty($e['actif'])) unset($e['actif']['orateur']);
+        foreach (($e['journal'] ?? []) as $i => $j) unset($e['journal'][$i]['orateur']);
+        $e['version'] = 2;
+    }
     return $e;
 }
 
@@ -120,7 +127,7 @@ function cloreIntervention(array &$e, int $t): void {
         if ($g['id'] === $a['groupeId']) { $e['groupes'][$i]['ecouleMs'] += $duree; $nom = $g['nom']; }
     }
     if ($duree >= 1000) {
-        $e['journal'][] = ['groupeId' => $a['groupeId'], 'groupe' => $nom, 'orateur' => $a['orateur'] ?? '', 'debut' => $a['depuis'], 'fin' => $t, 'dureeMs' => $duree];
+        $e['journal'][] = ['groupeId' => $a['groupeId'], 'groupe' => $nom, 'debut' => $a['depuis'], 'fin' => $t, 'dureeMs' => $duree];
         if (count($e['journal']) > 3000) $e['journal'] = array_slice($e['journal'], -3000);
     }
 }
@@ -143,16 +150,11 @@ function appliquer(array &$e, array $a): bool {
     switch ($type) {
         case 'donner': { // idempotent : deux tablettes qui appuient en même temps ne s'annulent pas
             $g = &groupe($e, $a['groupeId'] ?? null);
-            $orateur = array_key_exists('orateur', $a) ? txt($a['orateur'], 80) : null;
-            $actif = $e['actif'] ?? null;
-            if ($actif && $actif['groupeId'] === $g['id']) {
-                if ($orateur === null || $orateur === $actif['orateur']) return false;
-                cloreIntervention($e, $t);
-                $e['actif'] = ['groupeId' => $g['id'], 'depuis' => $t, 'orateur' => $orateur];
-                return true;
-            }
+            $id = $g['id'];
+            unset($g);
+            if (($e['actif']['groupeId'] ?? null) === $id) return false;
             cloreIntervention($e, $t);
-            $e['actif'] = ['groupeId' => $g['id'], 'depuis' => $t, 'orateur' => $orateur ?? ''];
+            $e['actif'] = ['groupeId' => $id, 'depuis' => $t];
             if (empty($e['seance']['debut'])) $e['seance']['debut'] = $t;
             return true;
         }
@@ -162,19 +164,6 @@ function appliquer(array &$e, array $a): bool {
             if (!empty($a['groupeId']) && $a['groupeId'] !== $actif['groupeId']) return false;
             cloreIntervention($e, $t);
             $e['actif'] = null;
-            return true;
-        }
-        case 'orateur': {
-            $g = &groupe($e, $a['groupeId'] ?? null);
-            $orateur = txt($a['orateur'] ?? '', 80);
-            $actif = $e['actif'] ?? null;
-            if ($actif && $actif['groupeId'] === $g['id']) {
-                if ($actif['orateur'] === $orateur) return false;
-                cloreIntervention($e, $t);
-                $e['actif'] = ['groupeId' => $g['id'], 'depuis' => $t, 'orateur' => $orateur];
-            } else {
-                $g['prochainOrateur'] = $orateur;
-            }
             return true;
         }
         case 'corriger': {
@@ -198,7 +187,7 @@ function appliquer(array &$e, array $a): bool {
             cloreIntervention($e, $t);
             $e['actif'] = null;
             archiver($e);
-            foreach ($e['groupes'] as $i => $x) { $e['groupes'][$i]['ecouleMs'] = 0; $e['groupes'][$i]['prochainOrateur'] = ''; }
+            foreach ($e['groupes'] as $i => $x) $e['groupes'][$i]['ecouleMs'] = 0;
             $e['journal'] = [];
             $e['seance'] = ['titre' => txt($a['titre'] ?? '', 120) ?: $e['seance']['titre'], 'debut' => null];
             return true;
@@ -218,18 +207,12 @@ function appliquer(array &$e, array $a): bool {
                 $sieges = $x['sieges'] ?? null;
                 if (!is_int($sieges) || $sieges < 0 || $sieges > 99) throw new HttpErreur(400, "Nombre d'élus invalide ($nom)");
                 $couleur = in_array($x['couleur'] ?? null, PALETTE, true) ? $x['couleur'] : PALETTE[$i % count(PALETTE)];
-                $elus = [];
-                if (isset($x['elus']) && is_array($x['elus'])) {
-                    foreach ($x['elus'] as $n) { $n = txt($n, 80); if ($n !== '') $elus[] = $n; }
-                    $elus = array_slice($elus, 0, 80);
-                }
                 $suivants[] = [
                     'id' => $ancien ? $ancien['id'] : bin2hex(random_bytes(6)),
-                    'nom' => $nom, 'tete' => txt($x['tete'] ?? '', 80),
+                    'nom' => $nom,
                     'role' => ($x['role'] ?? '') === 'majorite' ? 'majorite' : 'opposition',
-                    'sieges' => $sieges, 'couleur' => $couleur, 'alloueS' => $alloue, 'elus' => $elus,
+                    'sieges' => $sieges, 'couleur' => $couleur, 'alloueS' => $alloue,
                     'ecouleMs' => $ancien ? $ancien['ecouleMs'] : 0,
-                    'prochainOrateur' => $ancien ? ($ancien['prochainOrateur'] ?? '') : '',
                 ];
             }
             $actif = $e['actif'] ?? null;
@@ -348,14 +331,14 @@ function duree(int $ms): string { $s = (int) round($ms / 1000); return intdiv($s
 function heure(int $ms): string { return (new DateTime('@' . intdiv($ms, 1000)))->setTimezone(new DateTimeZone('Europe/Paris'))->format('H:i:s'); }
 
 function csv(array $e): string {
-    $lignes = [['Groupe', 'Orateur', 'Début', 'Fin', 'Durée (min:s)', 'Durée (s)']];
-    foreach ($e['journal'] as $j) $lignes[] = [$j['groupe'], $j['orateur'], heure($j['debut']), heure($j['fin']), duree($j['dureeMs']), (int) round($j['dureeMs'] / 1000)];
+    $lignes = [['Groupe', 'Début', 'Fin', 'Durée (min:s)', 'Durée (s)']];
+    foreach ($e['journal'] as $j) $lignes[] = [$j['groupe'], heure($j['debut']), heure($j['fin']), duree($j['dureeMs']), (int) round($j['dureeMs'] / 1000)];
     $lignes[] = [];
-    $lignes[] = ['Total par groupe', '', '', '', 'Utilisé', 'Alloué (s)'];
+    $lignes[] = ['Total par groupe', '', '', 'Utilisé', 'Limite (s)'];
     $t = maintenant();
     foreach ($e['groupes'] as $g) {
         $u = $g['ecouleMs'] + (($e['actif']['groupeId'] ?? null) === $g['id'] ? $t - $e['actif']['depuis'] : 0);
-        $lignes[] = [$g['nom'], '', '', '', duree($u), $g['alloueS']];
+        $lignes[] = [$g['nom'], '', '', duree($u), $g['alloueS'] ?: ''];
     }
     return "\u{FEFF}" . implode("\r\n", array_map(fn($l) => implode(';', array_map('cellule', $l)), $lignes));
 }
@@ -406,16 +389,19 @@ function router(): void {
 
     if ($chemin === '/api/connexion' && $methode === 'POST') {
         $ip = ipClient();
+        // Limite par IP uniquement : un blocage global permettrait à un attaquant d'empêcher les opérateurs de se connecter.
+        // Vérification et comptage dans la même opération verrouillée : des requêtes parallèles ne peuvent pas dépasser la limite.
         $bloque = essais(function (&$d) use ($ip) {
-            $total = array_sum(array_map('count', $d));
-            return count($d[$ip] ?? []) >= 5 || $total >= 40;
+            if (count($d[$ip] ?? []) >= MAX_ESSAIS) return true;
+            if (count($d) > 20000) $d = [];
+            $d[$ip][] = time(); // compté d'avance, effacé si le code est bon
+            return false;
         });
         if ($bloque) throw new HttpErreur(429, 'Trop d’essais. Réessayez dans 15 minutes.');
         $corps = lireJson(2048);
         $donne = is_string($corps['code'] ?? null) ? substr($corps['code'], 0, 200) : '';
         $cle = secret();
         if (!hash_equals(hash_hmac('sha256', codeOperateur(), $cle), hash_hmac('sha256', $donne, $cle))) {
-            essais(function (&$d) use ($ip) { $d[$ip][] = time(); });
             usleep(600000);
             throw new HttpErreur(401, 'Code incorrect');
         }

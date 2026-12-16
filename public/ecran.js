@@ -39,7 +39,6 @@ function rendre(e) {
     $('#e-vedette').style.setProperty('--g', actif.couleur);
     $('#v-nom').textContent = actif.nom;
     $('#v-role').textContent = actif.role === 'majorite' ? 'Majorité' : 'Opposition';
-    $('#v-orateur').textContent = e.actif.orateur || '';
   }
   $('#e-attente-texte').textContent = e.seance.debut ? 'Parole suspendue' : 'En attente de l’ouverture de la séance';
   tic();
@@ -48,10 +47,11 @@ function rendre(e) {
 function calcul(g, e, t) {
   const u = TP.utilise(g, e, t);
   const alloue = g.alloueS * 1000;
-  if (!alloue) return { texte: fmt(u), label: 'utilisé', pct: 0, etat: '', limite: false };
+  // Le chronomètre part toujours de 0 ; la limite éventuelle n'est qu'un repère.
+  if (!alloue) return { texte: fmt(u), label: '', pct: 0, etat: '', limite: false };
   const reste = alloue - u;
-  if (reste >= 0) return { texte: fmt(reste + 999), label: `restant sur ${fmt(alloue)}`, pct: Math.min(100, u / alloue * 100), etat: reste <= 60000 ? 'alerte' : '', limite: true };
-  return { texte: fmt(-reste, true), label: 'dépassement', pct: 100, etat: 'depasse', limite: true };
+  if (reste >= 0) return { texte: fmt(u), label: `limite ${fmt(alloue)}`, pct: Math.min(100, u / alloue * 100), etat: reste <= 60000 ? 'alerte' : '', limite: true };
+  return { texte: fmt(u), label: `limite dépassée de ${fmt(-reste)}`, pct: 100, etat: 'depasse', limite: true };
 }
 
 function tic() {
@@ -86,7 +86,8 @@ function boucle(ts) { if (ts - derniere > 200) { derniere = ts; tic(); } request
 
 TP.onStatut(s => {
   $('#e-statut').dataset.etat = s;
-  $('#e-statut-texte').textContent = s === 'ok' ? 'En direct' : s === 'hors-ligne' ? 'Reconnexion…' : 'Connexion…';
+  $('#e-statut').hidden = s !== 'hors-ligne'; // n'apparaît qu'en cas de coupure
+  $('#e-statut-texte').textContent = 'Reconnexion…';
 });
 TP.onEtat(rendre);
 TP.connecter();

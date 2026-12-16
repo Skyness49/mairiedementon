@@ -7,7 +7,7 @@ Tous les appareils restent synchronisés en temps réel : plusieurs tablettes op
 
 | Adresse | Pour qui | Accès |
 |---|---|---|
-| `/` | Opérateur (président de séance, secrétariat) : donner, passer ou suspendre la parole, choisir l'orateur, corriger, régler | Code opérateur |
+| `/` | Opérateur (président de séance, secrétariat) : donner, passer ou suspendre la parole, corriger, régler | Code opérateur |
 | `/ecran` | Projection, TV, tablettes des élus : le groupe qui parle en grand, les compteurs de tous les groupes | Lecture seule, sans code |
 
 Sur iPad : Safari → Partager → « Sur l'écran d'accueil » pour l'ouvrir en plein écran comme une appli. L'écran reste allumé pendant la séance (Wake Lock).
@@ -15,21 +15,23 @@ Sur iPad : Safari → Partager → « Sur l'écran d'accueil » pour l'ouvrir en
 ## Fonctionnement
 
 - Un seul groupe parle à la fois. « Donner la parole » sur un autre groupe suspend automatiquement le précédent.
-- Chaque groupe a un **temps alloué** (Réglages ; 0 = chronomètre sans limite). Le compteur affiche le temps restant, passe à l'orange sous 1 minute, puis affiche le **dépassement** en rouge. Signal sonore optionnel (menu ••• → Signal sonore).
-- **Orateur** : choisi dans la liste des élus du groupe ; chaque intervention est notée dans le journal.
+- Les chronomètres **partent de 0** et cumulent le temps de parole de chaque groupe ; chaque prise de parole est notée dans le journal.
+- **Limite facultative** par groupe (Réglages ; 0 = aucune, par défaut) : orange dans la dernière minute, rouge une fois dépassée. Signal sonore optionnel (menu ••• → Signal sonore).
+- Aucun indicateur de connexion quand tout va bien ; « Hors ligne » n'apparaît qu'en cas de coupure.
 - **Corrections** (••• d'un groupe) : ±10 s, ±1 min, remise à zéro.
 - **Journal de séance** : interventions et totaux, export CSV (Excel).
 - **Nouvelle séance** : archive la séance (fichier JSON dans `/data/seances/`) et remet les compteurs à zéro.
 - Clavier externe : touches `1`…`8` pour donner/reprendre la parole, `Espace` pour suspendre.
 - Le serveur fait foi pour l'heure : chaque appareil corrige le décalage de sa propre horloge, donc tous affichent la même seconde.
 
-Groupes par défaut (page officielle « Vos élus », menton.fr, mandat 2026) : Masson pour Menton (29), Renouveau pour Menton (4), Nouvel élan pour Menton (3), Menton en action (3), avec la liste des élus. Temps alloué par défaut : 15 min chacun, **à ajuster selon le règlement intérieur**.
+Groupes par défaut (page officielle « Vos élus », menton.fr, mandat 2026) : Masson pour Menton (29), Renouveau pour Menton (4), Nouvel élan pour Menton (3), Menton en action (3). Aucune limite par défaut.
 
 ## Sécurité
 
 - Lecture publique, écriture réservée aux opérateurs connectés avec le code (`CODE_OPERATEUR`, 8 caractères minimum, comparé en temps constant).
 - Session : cookie `__Host-` HttpOnly, Secure, SameSite=Strict, signé HMAC, 14 h. Changer le code ou « Déconnecter tous les appareils » invalide toutes les sessions.
-- Anti force brute : 5 essais ratés par IP / 15 min (40 au total), délai à chaque échec.
+- Anti force brute : 10 essais par IP / 15 min, comptés **avant** la vérification (une rafale parallèle ne contourne pas la limite), 8 vérifications simultanées au maximum, délai à chaque échec. Pas de blocage global (il permettrait à un attaquant d'empêcher les opérateurs de se connecter) : la sécurité repose sur un code long et aléatoire (12 caractères ou plus).
+- Temps réel : 80 connexions par IP, 500 au total ; les tablettes opérateur connectées passent toujours, même si les places sont saturées.
 - Toute requête POST doit venir de la même origine (anti CSRF), JSON uniquement, taille et durée limitées.
 - CSP stricte (aucun script inline, aucune ressource externe), anti-iframe, HSTS en HTTPS, `nosniff`, pas de referrer.
 - Aucune donnée injectée en HTML côté navigateur (`textContent` partout) ; export CSV protégé contre l'injection de formules.
@@ -61,7 +63,7 @@ Internet ──HTTPS──▶ proxy (Caddy) ──HTTP, réseau interne──▶
 | Fichier | Rôle |
 |---|---|
 | `php/api.php` | API : état, flux temps réel (SSE), connexion, actions, export CSV |
-| `php/lib/defauts.php` | Groupes et élus par défaut (même contenu que `lib/defaults.js`) |
+| `php/lib/defauts.php` | Groupes par défaut (même contenu que `lib/defaults.js`) |
 | `php/apache.conf`, `php/php.ini` | Config durcie : seuls `api.php` et `public/` sont accessibles, en-têtes de sécurité, fonctions système désactivées |
 | `php/Dockerfile` | Image `php:8.3-apache` (à construire depuis la racine : `docker build -f php/Dockerfile .`) |
 | `proxy/Caddyfile` | Reverse proxy Caddy : certificat HTTPS automatique, HSTS, compression, taille des requêtes limitée, flux SSE sans tampon |

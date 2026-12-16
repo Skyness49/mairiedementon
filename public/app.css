@@ -180,9 +180,8 @@ h1, h2, p { margin: 0; }
   font-variant-numeric: tabular-nums; color: var(--texte);
 }
 .carte.active .carte-temps { color: color-mix(in srgb, var(--g) 70%, var(--texte)); }
-.carte-temps-label { font-size: 15px; font-weight: 600; color: var(--texte-2); }
 .carte[data-temps="alerte"] .carte-temps { color: var(--alerte); }
-.carte[data-temps="depasse"] .carte-temps, .carte[data-temps="depasse"] .carte-temps-label { color: var(--danger); }
+.carte[data-temps="depasse"] .carte-temps, .carte[data-temps="depasse"] .carte-detail { color: var(--danger); }
 
 .jauge { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .carte.active .jauge { background: color-mix(in srgb, var(--g) 16%, var(--surface-2)); }
@@ -191,17 +190,7 @@ h1, h2, p { margin: 0; }
 [data-temps="depasse"] .jauge-remplie { background: var(--danger); }
 .carte-detail { font-size: 14px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
 
-.orateur {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 0 14px; margin-top: auto;
-  border: 0; border-radius: 14px; background: var(--surface-2); cursor: pointer; text-align: left;
-}
-.carte.active .orateur { background: color-mix(in srgb, var(--g) 12%, var(--surface)); }
-.orateur-label { font-size: 13px; font-weight: 600; color: var(--texte-2); text-transform: uppercase; letter-spacing: .04em; }
-.orateur-nom { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.orateur-nom.vide { color: var(--texte-2); font-weight: 400; }
-.chevron { color: var(--texte-2); font-size: 22px; line-height: 1; }
-
-.btn-parole { background: var(--g); color: #fff; }
+.btn-parole { background: var(--g); color: #fff; margin-top: auto; }
 .btn-icone { display: inline-grid; }
 .btn-icone svg { width: 17px; height: 17px; fill: currentColor; }
 .carte.active .btn-parole { background: var(--texte); color: var(--surface); }
@@ -251,15 +240,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .32); }
 .correcteurs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 0 8px 10px; }
 .correcteurs .btn { padding: 0 6px; font-variant-numeric: tabular-nums; }
 
-.liste-orateurs { overflow-y: auto; padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 2px; }
-.feuille-tete + .centre { padding: 10px 16px 0; font-size: 15px; }
-.choix {
-  display: flex; justify-content: space-between; align-items: center; min-height: 52px; padding: 0 14px;
-  border: 0; border-radius: 12px; background: none; font-size: 17px; text-align: left; cursor: pointer;
-}
-.choix:active, .choix:hover { background: var(--surface-2); }
-.choix.choisi { background: color-mix(in srgb, var(--g) 14%, var(--surface)); font-weight: 600; }
-.coche { color: var(--g); font-weight: 700; }
 
 .journal-totaux { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; padding: 16px 20px 8px; flex: none; }
 .total { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; border-left: 4px solid var(--g); display: flex; flex-direction: column; gap: 2px; }
@@ -353,7 +333,6 @@ body.ecran {
 .e-vedette .badge-direct { display: inline-flex; font-size: clamp(13px, 1.3vw, 18px); padding: 6px 14px; background: color-mix(in srgb, var(--g) 80%, #000); }
 .e-role { font-size: clamp(14px, 1.4vw, 20px); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--texte-2); }
 .e-nom { font-size: clamp(30px, 4.6vw, 68px); font-weight: 800; letter-spacing: -.015em; margin-top: 1vh; line-height: 1.1; }
-.e-orateur { font-size: clamp(20px, 2.6vw, 38px); color: #DCE6F5; font-weight: 500; min-height: 1.2em; }
 .e-temps {
   font: 700 clamp(96px, min(22vw, 30vh), 360px)/1 var(--chiffres); letter-spacing: -.03em;
   font-variant-numeric: tabular-nums; margin-top: 1vh;
@@ -379,7 +358,7 @@ body.ecran {
 .tuile .jauge { margin-top: 8px; background: rgba(255,255,255,.1); }
 .tuile[data-temps="alerte"] .t-temps { color: var(--alerte); }
 .tuile[data-temps="depasse"] .t-temps, .tuile[data-temps="depasse"] .t-label { color: var(--danger); }
-/* Sans orateur en cours : les groupes prennent toute la place */
+/* Personne n’a la parole : les groupes prennent toute la place */
 body.ecran:not(.en-parole) .e-groupes { flex: 1; align-content: center; }
 body.ecran:not(.en-parole) .e-attente { flex: 0 1 auto; padding: 3vh; }
 

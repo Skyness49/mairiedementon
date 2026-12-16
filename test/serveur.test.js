@@ -54,7 +54,10 @@ before(async () => {
   }
   throw new Error('serveur non démarré');
 });
-after(() => { if (proc) proc.kill(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => {
+  if (proc && proc.exitCode === null) { const fini = new Promise(r => proc.once('exit', r)); proc.kill(); await fini; }
+  if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 
 test('pages servies avec en-têtes de sécurité', async () => {
   const r = await req('GET', '/');
@@ -66,10 +69,11 @@ test('pages servies avec en-têtes de sécurité', async () => {
   assert.equal((await req('GET', '/%2e%2e/server.js')).status, 404);
 });
 
-test('état public : 4 groupes de Menton, sans secret', async () => {
+test('état public : 4 groupes de Menton, chronos à 0 sans limite, sans secret', async () => {
   const r = await req('GET', '/api/etat');
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.groupes.map(g => g.sieges), [29, 4, 3, 3]);
+  assert.ok(r.json.groupes.every(g => g.alloueS === 0 && g.ecouleMs === 0 && g.elus === undefined));
   assert.equal(r.json.sessionGen, undefined);
   assert.ok(typeof r.json.now === 'number');
 });
@@ -105,10 +109,10 @@ test('cookie falsifié refusé', async () => {
 });
 
 test('donner la parole, passer, suspendre, journal', async () => {
-  let r = await req('POST', '/api/action', { body: { type: 'donner', groupeId: 'g2', orateur: 'Louis Sarkozy' } });
+  let r = await req('POST', '/api/action', { body: { type: 'donner', groupeId: 'g2' } });
   assert.equal(r.status, 200);
   assert.equal(r.json.actif.groupeId, 'g2');
-  assert.equal(r.json.actif.orateur, 'Louis Sarkozy');
+  assert.equal(r.json.actif.orateur, undefined);
   // idempotent : deux tablettes qui appuient en même temps
   r = await req('POST', '/api/action', { body: { type: 'donner', groupeId: 'g2' } });
   assert.equal(r.json.actif.groupeId, 'g2');
@@ -118,7 +122,7 @@ test('donner la parole, passer, suspendre, journal', async () => {
   const g2 = r.json.groupes.find(g => g.id === 'g2');
   assert.ok(g2.ecouleMs >= 1000);
   assert.equal(r.json.journal.length, 1);
-  assert.equal(r.json.journal[0].orateur, 'Louis Sarkozy');
+  assert.equal(r.json.journal[0].groupe, 'Renouveau pour Menton');
   r = await req('POST', '/api/action', { body: { type: 'suspendre', groupeId: 'g1' } }); // autre groupe : sans effet
   assert.equal(r.json.actif.groupeId, 'g4');
   r = await req('POST', '/api/action', { body: { type: 'suspendre' } });
@@ -151,7 +155,11 @@ test('réglages validés, HTML neutralisé comme texte', async () => {
 });
 
 test('export CSV protégé contre les formules', async () => {
-  await req('POST', '/api/action', { body: { type: 'donner', groupeId: 'g1', orateur: '=HYPERLINK("x")' } });
+  const etat = (await req('GET', '/api/etat')).json;
+  const groupes = etat.groupes.map(g => ({ ...g }));
+  groupes[0].nom = '=HYPERLINK("x")';
+  assert.equal((await req('POST', '/api/action', { body: { type: 'reglages', groupes } })).status, 200);
+  await req('POST', '/api/action', { body: { type: 'donner', groupeId: 'g1' } });
   await new Promise(r => setTimeout(r, 1100));
   await req('POST', '/api/action', { body: { type: 'suspendre' } });
   const r = await req('GET', '/api/journal.csv');
@@ -188,14 +196,47 @@ test('nouvelle séance : archive et remise à zéro', async () => {
   if (dir) assert.equal(fs.readdirSync(path.join(dir, 'seances')).length, 1);
 });
 
+test('action orateur supprimée', async () => {
+  const r = await req('POST', '/api/action', { body: { type: 'orateur', groupeId: 'g1', orateur: 'x' } });
+  assert.equal(r.status, 400);
+});
+
+test('migration : ancien état avec orateur et limite 15 min', async () => {
+  if (DISTANT || process.env.TP_SERVEUR === 'php') return; // testé sur Node (même logique en PHP)
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-mig-'));
+  const ancien = { rev: 3, sessionGen: 1, seance: { titre: 'x', debut: null }, actif: { groupeId: 'g1', depuis: Date.now(), orateur: 'A' },
+    groupes: [{ id: 'g1', nom: 'G', role: 'majorite', sieges: 1, couleur: '#1F5FA8', alloueS: 900, ecouleMs: 0, prochainOrateur: 'A', elus: ['A'], tete: 'A' }],
+    journal: [{ groupeId: 'g1', groupe: 'G', orateur: 'A', debut: 1, fin: 2, dureeMs: 1 }] };
+  fs.writeFileSync(path.join(d, 'etat.json'), JSON.stringify(ancien));
+  const port = PORT + 1;
+  const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT: String(port), LISTEN_HOST: '127.0.0.1', DATA_DIR: d, CODE_OPERATEUR: CODE, NODE_ENV: 'test' }, stdio: 'ignore' });
+  try {
+    let e;
+    for (let i = 0; i < 50 && !e; i++) { await new Promise(r => setTimeout(r, 100)); e = await fetch(`http://127.0.0.1:${port}/api/etat`).then(r => r.json()).catch(() => null); }
+    assert.equal(e.groupes[0].alloueS, 0);
+    assert.equal(e.groupes[0].prochainOrateur, undefined);
+    assert.equal(e.actif.orateur, undefined);
+    assert.equal(e.journal[0].orateur, undefined);
+  } finally { p.kill(); fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 test('déconnecter tous les appareils invalide les sessions', async () => {
   assert.equal((await req('POST', '/api/deconnecter-tout', { body: {} })).status, 200);
   assert.equal((await req('GET', '/api/session')).json.operateur, false);
 });
 
-test('limitation des essais de code', async () => {
+test('limitation des essais de code, même en rafale parallèle', async () => {
   cookie = '';
-  let last;
-  for (let i = 0; i < 6; i++) last = await req('POST', '/api/connexion', { body: { code: 'faux' + i } });
-  assert.equal(last.status, 429);
+  const rs = await Promise.all(Array.from({ length: 30 }, (_, i) => req('POST', '/api/connexion', { body: { code: 'faux' + i } })));
+  let echecs = rs.filter(r => r.status === 401).length;
+  assert.ok(rs.every(r => r.status === 401 || r.status === 429));
+  // On continue un par un jusqu'au blocage : au total, jamais plus de 10 codes réellement vérifiés.
+  for (let i = 0; i < 12; i++) {
+    const r = await req('POST', '/api/connexion', { body: { code: 'suite' + i } });
+    if (r.status === 429 && /essais/.test(r.json.erreur)) break;
+    if (r.status === 401) echecs++;
+  }
+  assert.ok(echecs <= 10, `${echecs} essais vérifiés au lieu de 10 maximum`);
+  const apres = await req('POST', '/api/connexion', { body: { code: CODE } });
+  assert.equal(apres.status, 429, 'même le bon code est refusé pendant le blocage de cette IP');
 });

@@ -7,7 +7,7 @@ const PALETTE = ['#1F5FA8', '#0E7C7B', '#7C3AED', '#B45309', '#BE123C', '#4D7C0F
 const NOMS_COULEURS = ['Bleu Menton', 'Sarcelle', 'Violet', 'Ambre', 'Framboise', 'Olive', 'Ardoise', 'Or'];
 
 let son = localStorage.getItem('tp-son') !== 'non';
-let groupeCourant = null; // groupe ciblé par la feuille d'actions / d'orateur
+let groupeCourant = null; // groupe ciblé par la feuille d'actions
 const cartes = new Map();  // id -> références DOM
 
 // ─── Connexion ───────────────────────────────────────────────────────────────
@@ -85,13 +85,9 @@ function construireCarte(g, index) {
   r.menu = el('button', { class: 'btn-rond petit', type: 'button', 'aria-label': 'Actions du groupe', onclick: () => ouvrirActionsGroupe(g.id) },
     svg('<circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/>'));
   r.temps = el('div', { class: 'carte-temps', 'aria-live': 'off' });
-  r.tempsLabel = el('div', { class: 'carte-temps-label' });
   r.barre = el('div', { class: 'jauge-remplie' });
   r.jauge = el('div', { class: 'jauge', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }, r.barre);
   r.detail = el('div', { class: 'carte-detail' });
-  r.orateurNom = el('span', { class: 'orateur-nom' });
-  r.orateur = el('button', { class: 'orateur', type: 'button', onclick: () => ouvrirOrateur(g.id) },
-    el('span', { class: 'orateur-label', text: 'Orateur' }), r.orateurNom, el('span', { class: 'chevron', 'aria-hidden': 'true', text: '›' }));
   r.btnLabel = el('span');
   r.btnIcone = el('span', { class: 'btn-icone' });
   r.bouton = el('button', { class: 'btn btn-large btn-parole', type: 'button', onclick: () => basculer(g.id) }, r.btnIcone, r.btnLabel);
@@ -99,8 +95,8 @@ function construireCarte(g, index) {
   r.carte = el('article', { class: 'carte', 'aria-label': g.nom },
     el('div', { class: 'carte-tete' }, el('span', { class: 'pastille-couleur', 'aria-hidden': 'true' }), r.meta, r.badge, r.menu),
     r.nom,
-    el('div', { class: 'carte-chrono' }, r.temps, r.tempsLabel),
-    r.jauge, r.detail, r.orateur, r.bouton, r.raccourci);
+    el('div', { class: 'carte-chrono' }, r.temps),
+    r.jauge, r.detail, r.bouton, r.raccourci);
   return r;
 }
 
@@ -124,10 +120,6 @@ function rendre(e) {
     r.carte.classList.toggle('active', !!actif);
     r.nom.textContent = g.nom;
     r.meta.textContent = `${g.role === 'majorite' ? 'Majorité' : 'Opposition'} · ${g.sieges} élu${g.sieges > 1 ? 's' : ''}`;
-    const orateur = actif ? e.actif.orateur : g.prochainOrateur;
-    r.orateurNom.textContent = orateur || 'Non précisé';
-    r.orateurNom.classList.toggle('vide', !orateur);
-    r.orateur.setAttribute('aria-label', `Orateur : ${orateur || 'non précisé'}. Changer`);
     r.btnIcone.replaceChildren(actif ? ICON_PAUSE() : ICON_PLAY());
     r.btnLabel.textContent = actif ? 'Suspendre' : (e.actif ? 'Passer la parole' : 'Donner la parole');
     r.raccourci.textContent = i < 9 ? String(i + 1) : '';
@@ -145,19 +137,16 @@ function tic() {
     if (!r) continue;
     const u = TP.utilise(g, e, t);
     const alloue = g.alloueS * 1000;
-    let texte, label, pct, etatT = '';
+    const texte = fmt(u);
+    let pct = 0, etatT = '';
     if (alloue) {
       const reste = alloue - u;
-      if (reste >= 0) { texte = fmt(reste + 999); label = 'restant'; if (reste <= 60000) etatT = 'alerte'; }
-      else { texte = fmt(-reste, true); label = 'dépassement'; etatT = 'depasse'; }
       pct = Math.min(100, (u / alloue) * 100);
-      r.detail.textContent = `${fmt(u)} utilisé sur ${fmt(alloue)}`;
-    } else {
-      texte = fmt(u); label = 'utilisé'; pct = 0;
-      r.detail.textContent = 'Sans limite';
-    }
+      if (reste < 0) { etatT = 'depasse'; r.detail.textContent = `Limite ${fmt(alloue)} dépassée de ${fmt(-reste)}`; }
+      else { if (reste <= 60000) etatT = 'alerte'; r.detail.textContent = `Limite ${fmt(alloue)}`; }
+    } else r.detail.textContent = '';
+    r.detail.hidden = !alloue;
     if (r.temps.textContent !== texte) r.temps.textContent = texte;
-    r.tempsLabel.textContent = label;
     r.carte.dataset.temps = etatT;
     r.barre.style.setProperty('width', `${pct}%`);
     r.jauge.setAttribute('aria-valuenow', String(Math.round(pct)));
@@ -187,7 +176,8 @@ function boucle(ts) {
 function afficherStatut(s) {
   const p = $('#statut');
   p.dataset.etat = s;
-  $('#statut-texte').textContent = s === 'ok' ? 'Synchronisé' : s === 'hors-ligne' ? 'Hors ligne · reconnexion…' : 'Connexion…';
+  p.hidden = s !== 'hors-ligne'; // rien d'affiché quand tout va bien
+  $('#statut-texte').textContent = 'Hors ligne · reconnexion…';
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -199,8 +189,7 @@ async function basculer(id) {
   try {
     if (e.actif && e.actif.groupeId === id) await agir({ type: 'suspendre', groupeId: id });
     else {
-      const g = e.groupes.find(x => x.id === id);
-      await agir({ type: 'donner', groupeId: id, orateur: g.prochainOrateur || '' });
+      await agir({ type: 'donner', groupeId: id });
     }
   } catch {} finally { enCours = false; }
 }
@@ -261,30 +250,12 @@ $('#dlg-groupe').addEventListener('click', async ev => {
   const b = ev.target.closest('[data-g]');
   if (!b) return;
   $('#dlg-groupe').close();
-  if (b.dataset.g === 'orateur') ouvrirOrateur(groupeCourant);
-  else if (b.dataset.g === 'zero') {
+  if (b.dataset.g === 'zero') {
     const g = TP.etat.groupes.find(x => x.id === groupeCourant);
     if (await confirmer({ titre: `Remettre « ${g.nom} » à zéro ?`, texte: 'Le temps utilisé par ce groupe sera effacé. Le journal est conservé.', ok: 'Remettre à zéro' }) !== false)
       agir({ type: 'zeroGroupe', groupeId: g.id }).catch(() => {});
   }
 });
-
-// Choix de l'orateur
-function ouvrirOrateur(id) {
-  groupeCourant = id;
-  const e = TP.etat;
-  const g = e.groupes.find(x => x.id === id);
-  const actuel = e.actif && e.actif.groupeId === id ? e.actif.orateur : g.prochainOrateur;
-  $('#orateur-groupe').textContent = g.nom;
-  const liste = $('#liste-orateurs');
-  const choix = (nom, libelle) => el('button', {
-    class: 'choix' + (nom === actuel ? ' choisi' : ''), type: 'button', role: 'option', 'aria-selected': String(nom === actuel),
-    onclick: () => { $('#dlg-orateur').close(); agir({ type: 'orateur', groupeId: id, orateur: nom }).catch(() => {}); },
-  }, libelle || nom, nom === actuel ? el('span', { class: 'coche', 'aria-hidden': 'true', text: '✓' }) : null);
-  liste.replaceChildren(choix('', 'Non précisé'), ...g.elus.map(n => choix(n)));
-  liste.style.setProperty('--g', g.couleur);
-  ouvrir($('#dlg-orateur'));
-}
 
 // Journal
 function ouvrirJournal() {
@@ -300,7 +271,7 @@ function ouvrirJournal() {
     const g = e.groupes.find(x => x.id === j.groupeId);
     return el('div', { class: 'ligne', style: { '--g': g ? g.couleur : '#888' } },
       el('span', { class: 'ligne-heure', text: TP.horloge(j.debut) }),
-      el('span', { class: 'ligne-qui' }, el('strong', { text: j.groupe }), j.orateur ? el('span', { class: 'secondaire', text: j.orateur }) : null),
+      el('span', { class: 'ligne-qui' }, el('strong', { text: j.groupe })),
       el('span', { class: 'ligne-duree', text: fmt(j.dureeMs) }));
   });
   $('#journal-liste').replaceChildren(...(lignes.length ? lignes : [el('p', { class: 'vide-etat', text: 'Aucune intervention pour l’instant. Donnez la parole à un groupe pour commencer.' })]));
@@ -309,7 +280,7 @@ function ouvrirJournal() {
 
 // Réglages
 function ligneGroupe(g) {
-  const minutes = el('input', { type: 'number', min: '0', max: '600', step: '1', inputmode: 'numeric', value: String(Math.round(g.alloueS / 60)), 'aria-label': 'Temps alloué en minutes', class: 'r-minutes' });
+  const minutes = el('input', { type: 'number', min: '0', max: '600', step: '1', inputmode: 'numeric', value: String(Math.round(g.alloueS / 60)), 'aria-label': 'Limite en minutes', class: 'r-minutes' });
   const pas = d => () => { minutes.value = String(Math.max(0, Math.min(600, (Number(minutes.value) || 0) + d))); };
   let couleur = g.couleur;
   const pastilles = el('div', { class: 'r-couleurs', role: 'radiogroup', 'aria-label': 'Couleur' },
@@ -324,21 +295,17 @@ function ligneGroupe(g) {
       el('label', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Rôle' }),
         el('select', { class: 'r-role' }, el('option', { value: 'majorite', text: 'Majorité', selected: g.role === 'majorite' }), el('option', { value: 'opposition', text: 'Opposition', selected: g.role !== 'majorite' })))),
     el('div', { class: 'r-ligne' },
-      el('div', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Temps alloué (minutes)' }),
+      el('div', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Limite (minutes, 0 = aucune)' }),
         el('div', { class: 'stepper' },
           el('button', { type: 'button', class: 'btn', 'aria-label': 'Une minute de moins', onclick: pas(-1), text: '−' }), minutes,
           el('button', { type: 'button', class: 'btn', 'aria-label': 'Une minute de plus', onclick: pas(1), text: '+' }))),
-      el('label', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Élus' }), el('input', { class: 'r-sieges', type: 'number', min: '0', max: '99', inputmode: 'numeric', value: String(g.sieges) })),
-      el('label', { class: 'champ grand' }, el('span', { class: 'champ-label', text: 'Tête de liste' }), el('input', { class: 'r-tete', type: 'text', maxlength: '80', value: g.tete || '' }))),
+      el('label', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Nombre d’élus' }), el('input', { class: 'r-sieges', type: 'number', min: '0', max: '99', inputmode: 'numeric', value: String(g.sieges) }))),
     el('div', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Couleur' }), pastilles),
-    el('label', { class: 'champ' }, el('span', { class: 'champ-label', text: 'Élus du groupe (un par ligne)' }),
-      (() => { const t = el('textarea', { class: 'r-elus', rows: '4' }); t.value = (g.elus || []).join('\n'); return t; })()),
     el('button', { type: 'button', class: 'btn-texte danger', text: 'Supprimer ce groupe', onclick: () => { if ($('#r-groupes').children.length > 1) bloc.remove(); else toast('Il faut au moins un groupe'); } }));
   bloc.lire = () => ({
     id: g.id, nom: bloc.querySelector('.r-nom').value, role: bloc.querySelector('.r-role').value,
     alloueS: Math.round((Number(minutes.value) || 0) * 60), sieges: Number(bloc.querySelector('.r-sieges').value) || 0,
-    tete: bloc.querySelector('.r-tete').value, couleur,
-    elus: bloc.querySelector('.r-elus').value.split('\n').map(s => s.trim()).filter(Boolean),
+    couleur,
   });
   return bloc;
 }
@@ -353,7 +320,7 @@ function ouvrirReglages() {
 $('#r-ajouter').addEventListener('click', () => {
   const n = $('#r-groupes').children.length;
   if (n >= 8) return toast('8 groupes au maximum');
-  const b = ligneGroupe({ nom: '', role: 'opposition', alloueS: 600, sieges: 0, couleur: PALETTE[n % PALETTE.length], elus: [] });
+  const b = ligneGroupe({ nom: '', role: 'opposition', alloueS: 0, sieges: 0, couleur: PALETTE[n % PALETTE.length] });
   $('#r-groupes').append(b);
   b.querySelector('.r-nom').focus();
 });

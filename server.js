@@ -49,6 +49,12 @@ let state;
 try { state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { state = defaultState(); }
 if (!state || !Array.isArray(state.groupes)) state = defaultState();
 state.sessionGen ||= 1;
+if ((state.version || 1) < 2) { // v2 : chronos qui partent de 0 (sans limite par défaut), plus d'orateur
+  for (const g of state.groupes) { g.alloueS = 0; delete g.prochainOrateur; delete g.elus; delete g.tete; }
+  if (state.actif) delete state.actif.orateur;
+  for (const j of state.journal || []) delete j.orateur;
+  state.version = 2;
+}
 
 function save() {
   const tmp = STATE_FILE + '.tmp';
@@ -78,7 +84,7 @@ function closeIntervention(now) {
   const duree = Math.max(0, now - a.depuis);
   if (g) g.ecouleMs += duree;
   if (duree >= 1000) {
-    state.journal.push({ groupeId: a.groupeId, groupe: g ? g.nom : '?', orateur: a.orateur || '', debut: a.depuis, fin: now, dureeMs: duree });
+    state.journal.push({ groupeId: a.groupeId, groupe: g ? g.nom : '?', debut: a.depuis, fin: now, dureeMs: duree });
     if (state.journal.length > 3000) state.journal.splice(0, state.journal.length - 3000);
   }
 }
@@ -100,18 +106,12 @@ class HttpError extends Error { constructor(status, msg) { super(msg); this.stat
 function applyAction(a) {
   const now = Date.now();
   switch (a.type) {
-    case 'donner': { // donner la parole à un groupe (idempotent)
+    case 'donner': { // donner la parole à un groupe (idempotent : deux tablettes qui appuient ensemble)
       const g = findGroupe(a.groupeId);
       if (!g) throw new HttpError(404, 'Groupe inconnu');
-      const orateur = a.orateur === undefined ? null : str(a.orateur, 80);
-      if (state.actif && state.actif.groupeId === g.id) {
-        if (orateur === null || orateur === state.actif.orateur) return false;
-        closeIntervention(now);
-        state.actif = { groupeId: g.id, depuis: now, orateur };
-        return true;
-      }
+      if (state.actif && state.actif.groupeId === g.id) return false;
       closeIntervention(now);
-      state.actif = { groupeId: g.id, depuis: now, orateur: orateur ?? '' };
+      state.actif = { groupeId: g.id, depuis: now };
       if (!state.seance.debut) state.seance.debut = now;
       return true;
     }
@@ -120,19 +120,6 @@ function applyAction(a) {
       if (a.groupeId && a.groupeId !== state.actif.groupeId) return false;
       closeIntervention(now);
       state.actif = null;
-      return true;
-    }
-    case 'orateur': {
-      const g = findGroupe(a.groupeId);
-      if (!g) throw new HttpError(404, 'Groupe inconnu');
-      const orateur = str(a.orateur, 80);
-      if (state.actif && state.actif.groupeId === g.id) {
-        if (state.actif.orateur === orateur) return false;
-        closeIntervention(now);
-        state.actif = { groupeId: g.id, depuis: now, orateur };
-      } else {
-        g.prochainOrateur = orateur;
-      }
       return true;
     }
     case 'corriger': {
@@ -155,7 +142,7 @@ function applyAction(a) {
       closeIntervention(now);
       state.actif = null;
       archive();
-      for (const g of state.groupes) { g.ecouleMs = 0; g.prochainOrateur = ''; }
+      for (const g of state.groupes) g.ecouleMs = 0;
       state.journal = [];
       state.seance = { titre: str(a.titre, 120) || state.seance.titre, debut: null };
       return true;
@@ -172,12 +159,11 @@ function applyAction(a) {
         const sieges = Number(x.sieges);
         if (!Number.isInteger(sieges) || sieges < 0 || sieges > 99) throw new HttpError(400, `Nombre d'élus invalide (${nom})`);
         const couleur = PALETTE.includes(x.couleur) ? x.couleur : PALETTE[i % PALETTE.length];
-        const elus = Array.isArray(x.elus) ? x.elus.map(e => str(e, 80)).filter(Boolean).slice(0, 80) : [];
         return {
           id: old ? old.id : crypto.randomBytes(6).toString('hex'),
-          nom, tete: str(x.tete, 80), role: x.role === 'majorite' ? 'majorite' : 'opposition',
-          sieges, couleur, alloueS, elus,
-          ecouleMs: old ? old.ecouleMs : 0, prochainOrateur: old ? old.prochainOrateur || '' : '',
+          nom, role: x.role === 'majorite' ? 'majorite' : 'opposition',
+          sieges, couleur, alloueS,
+          ecouleMs: old ? old.ecouleMs : 0,
         };
       });
       if (state.actif && !next.some(g => g.id === state.actif.groupeId)) { closeIntervention(now); state.actif = null; }
@@ -219,17 +205,22 @@ function isOperator(req) {
 }
 
 // ─── Anti force brute ───────────────────────────────────────────────────────
+// Pas de blocage global : un attaquant pourrait sinon empêcher les opérateurs de se connecter.
+// La protection repose sur la limite par IP + un code long (≥ 12 caractères aléatoires conseillés).
 const fails = new Map(); // ip -> [timestamps]
-let globalFails = [];
 const WINDOW = 15 * 60e3;
+const MAX_ESSAIS = 10;     // par IP et par fenêtre (plusieurs tablettes peuvent partager l'IP du Wi-Fi)
 function tooMany(ip) {
   const now = Date.now();
-  globalFails = globalFails.filter(t => now - t < WINDOW);
   const l = (fails.get(ip) || []).filter(t => now - t < WINDOW);
   fails.set(ip, l);
-  return l.length >= 5 || globalFails.length >= 40;
+  return l.length >= MAX_ESSAIS;
 }
-function noteFail(ip) { const now = Date.now(); fails.get(ip).push(now); globalFails.push(now); }
+// L'essai est compté AVANT la vérification : des requêtes envoyées en parallèle ne peuvent pas dépasser la limite.
+function noteFail(ip) { fails.get(ip).push(Date.now()); if (fails.size > 50000) fails.clear(); }
+let loginsEnCours = 0;
+const MAX_LOGINS_SIMULTANES = 8; // le calcul scrypt est coûteux : on borne le travail en parallèle
+const scryptAsync = (s, salt) => new Promise((ok, ko) => crypto.scrypt(s, salt, 32, (e, k) => e ? ko(e) : ok(k)));
 setInterval(() => { const now = Date.now(); for (const [k, l] of fails) if (!l.some(t => now - t < WINDOW)) fails.delete(k); }, 60e3).unref();
 
 // ─── HTTP ───────────────────────────────────────────────────────────────────
@@ -306,20 +297,20 @@ function csvCell(v) {
 function fmtDuree(ms) { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function csv() {
   const tz = { timeZone: 'Europe/Paris' };
-  const rows = [['Groupe', 'Orateur', 'Début', 'Fin', 'Durée (min:s)', 'Durée (s)']];
-  for (const j of state.journal) rows.push([j.groupe, j.orateur, new Date(j.debut).toLocaleTimeString('fr-FR', tz), new Date(j.fin).toLocaleTimeString('fr-FR', tz), fmtDuree(j.dureeMs), Math.round(j.dureeMs / 1000)]);
+  const rows = [['Groupe', 'Début', 'Fin', 'Durée (min:s)', 'Durée (s)']];
+  for (const j of state.journal) rows.push([j.groupe, new Date(j.debut).toLocaleTimeString('fr-FR', tz), new Date(j.fin).toLocaleTimeString('fr-FR', tz), fmtDuree(j.dureeMs), Math.round(j.dureeMs / 1000)]);
   rows.push([]);
-  rows.push(['Total par groupe', '', '', '', 'Utilisé', 'Alloué (s)']);
+  rows.push(['Total par groupe', '', '', 'Utilisé', 'Limite (s)']);
   const now = Date.now();
   for (const g of state.groupes) {
     const used = g.ecouleMs + (state.actif && state.actif.groupeId === g.id ? now - state.actif.depuis : 0);
-    rows.push([g.nom, '', '', '', fmtDuree(used), g.alloueS]);
+    rows.push([g.nom, '', '', fmtDuree(used), g.alloueS || '']);
   }
   return '﻿' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
 }
 
 const sseByIp = new Map();
-const MAX_SSE_IP = 30, MAX_SSE = 400;
+const MAX_SSE_IP = 80, MAX_SSE = 500; // un Wi-Fi de mairie = souvent une seule IP publique
 
 async function handle(req, res) {
   secHeaders(req, res);
@@ -337,7 +328,8 @@ async function handle(req, res) {
 
   if (p === '/api/flux' && req.method === 'GET') {
     const n = sseByIp.get(ip) || 0;
-    if (n >= MAX_SSE_IP || clients.size >= MAX_SSE) throw new HttpError(429, 'Trop de connexions');
+    // Les tablettes opérateur connectées ne sont jamais refusées : une saturation ne peut pas bloquer la séance.
+    if (!isOperator(req) && (n >= MAX_SSE_IP || clients.size >= MAX_SSE)) throw new HttpError(429, 'Trop de connexions');
     sseByIp.set(ip, n + 1);
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`retry: 2000\nevent: etat\ndata: ${JSON.stringify(publicState())}\n\n`);
@@ -355,11 +347,16 @@ async function handle(req, res) {
 
   if (p === '/api/connexion' && req.method === 'POST') {
     if (tooMany(ip)) throw new HttpError(429, 'Trop d’essais. Réessayez dans 15 minutes.');
-    const body = await readJson(req, 2048);
-    const given = typeof body.code === 'string' ? body.code.slice(0, 200) : '';
-    const h = crypto.scryptSync(given, codeSalt, 32);
-    if (!crypto.timingSafeEqual(h, codeHash)) {
-      noteFail(ip);
+    if (loginsEnCours >= MAX_LOGINS_SIMULTANES) throw new HttpError(429, 'Serveur occupé, réessayez dans un instant.');
+    noteFail(ip); // compté d'avance, effacé si le code est bon
+    loginsEnCours++;
+    let bon = false;
+    try {
+      const body = await readJson(req, 2048);
+      const given = typeof body.code === 'string' ? body.code.slice(0, 200) : '';
+      bon = crypto.timingSafeEqual(await scryptAsync(given, codeSalt), codeHash);
+    } finally { loginsEnCours--; }
+    if (!bon) {
       await new Promise(r => setTimeout(r, 600));
       throw new HttpError(401, 'Code incorrect');
     }
