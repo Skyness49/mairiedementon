@@ -1,0 +1,43 @@
+# Version PHP avec reverse proxy Caddy (HTTPS automatique).
+# 1. cp .env.exemple .env   puis renseigner DOMAINE et CODE_OPERATEUR
+# 2. docker compose up -d --build
+services:
+  app:
+    build:
+      context: .
+      dockerfile: php/Dockerfile
+    restart: unless-stopped
+    environment:
+      CODE_OPERATEUR: ${CODE_OPERATEUR:?Renseignez CODE_OPERATEUR dans .env}
+      PUBLIC_ORIGIN: https://${DOMAINE:?Renseignez DOMAINE dans .env}
+    volumes:
+      - parole-data:/data
+    expose:
+      - "80"
+    networks: [interne]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAINE: ${DOMAINE}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [interne]
+
+networks:
+  interne: {}
+
+volumes:
+  parole-data: {}
+  caddy-data: {}
+  caddy-config: {}

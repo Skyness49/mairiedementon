@@ -7,15 +7,21 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
+// Cibles possibles :
+//   node --test test/                                   → serveur Node local
+//   TP_SERVEUR=php [TP_PHP=/chemin/php] node --test test/ → version PHP locale (php -S)
+//   TP_URL=https://… TP_CODE=… node --test test/        → instance déjà déployée (instance de test uniquement !)
 const PORT = 39000 + Math.floor(Math.random() * 1000);
-const BASE = `http://127.0.0.1:${PORT}`;
-const CODE = 'test-code-1234';
+const DISTANT = process.env.TP_URL ? process.env.TP_URL.replace(/\/+$/, '') : null;
+const BASE = DISTANT || `http://127.0.0.1:${PORT}`;
+const CODE = DISTANT ? process.env.TP_CODE : 'test-code-1234';
+const lib = BASE.startsWith('https') ? require('node:https') : http;
 let proc, dir, cookie = '';
 
 function req(method, p, { body, headers = {}, raw = false } = {}) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
-    const r = http.request(BASE + p, { method, headers: {
+    const r = lib.request(BASE + p, { method, headers: {
       ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}),
       ...(method === 'POST' ? { Origin: BASE } : {}),
       ...(cookie ? { Cookie: cookie } : {}),
@@ -36,18 +42,19 @@ function req(method, p, { body, headers = {}, raw = false } = {}) {
 }
 
 before(async () => {
+  if (DISTANT) return;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-'));
-  proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), LISTEN_HOST: '127.0.0.1', DATA_DIR: dir, CODE_OPERATEUR: CODE, NODE_ENV: 'test' },
-    stdio: 'ignore',
-  });
+  const env = { ...process.env, PORT: String(PORT), LISTEN_HOST: '127.0.0.1', DATA_DIR: dir, CODE_OPERATEUR: CODE, NODE_ENV: 'test', APP_ENV: 'test', PHP_CLI_SERVER_WORKERS: '6' };
+  proc = process.env.TP_SERVEUR === 'php'
+    ? spawn(process.env.TP_PHP || 'php', ['-S', `127.0.0.1:${PORT}`, path.join(__dirname, '..', 'php', 'router.php')], { env, stdio: 'ignore' })
+    : spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
     try { if ((await req('GET', '/healthz')).status === 200) return; } catch {}
     await new Promise(r => setTimeout(r, 100));
   }
   throw new Error('serveur non démarré');
 });
-after(() => { proc.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { if (proc) proc.kill(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
 test('pages servies avec en-têtes de sécurité', async () => {
   const r = await req('GET', '/');
@@ -154,7 +161,7 @@ test('export CSV protégé contre les formules', async () => {
 
 test('flux temps réel diffuse les changements', async () => {
   const recu = new Promise((resolve, reject) => {
-    const r = http.get(BASE + '/api/flux', res => {
+    const r = lib.get(BASE + '/api/flux', res => {
       let buf = '', n = 0;
       res.on('data', c => {
         buf += c;
@@ -178,7 +185,7 @@ test('nouvelle séance : archive et remise à zéro', async () => {
   assert.equal(r.json.actif, null);
   assert.equal(r.json.journal.length, 0);
   assert.ok(r.json.groupes.every(g => g.ecouleMs === 0));
-  assert.equal(fs.readdirSync(path.join(dir, 'seances')).length, 1);
+  if (dir) assert.equal(fs.readdirSync(path.join(dir, 'seances')).length, 1);
 });
 
 test('déconnecter tous les appareils invalide les sessions', async () => {

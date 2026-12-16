@@ -30,9 +30,13 @@ const TP = (() => {
   function connecter() {
     if (source) source.close();
     source = new EventSource('/api/flux');
-    source.addEventListener('etat', ev => { recevoir(JSON.parse(ev.data)); setStatut('ok'); });
-    source.addEventListener('ping', ev => { const n = Number(ev.data); if (n) offset = n - Date.now(); lastMsg = Date.now(); setStatut('ok'); });
-    source.onerror = () => setStatut('hors-ligne');
+    let attente = null;
+    const vivant = () => { clearTimeout(attente); attente = null; setStatut('ok'); };
+    source.addEventListener('etat', ev => { recevoir(JSON.parse(ev.data)); vivant(); });
+    source.addEventListener('ping', ev => { const n = Number(ev.data); if (n) offset = n - Date.now(); lastMsg = Date.now(); vivant(); });
+    // Le serveur peut fermer le flux périodiquement (version PHP) : le navigateur se reconnecte seul,
+    // on n'affiche « hors ligne » que si la reconnexion n'aboutit pas en quelques secondes.
+    source.onerror = () => { if (!attente) attente = setTimeout(() => { attente = null; setStatut('hors-ligne'); }, 4000); };
   }
 
   // Surveille la connexion : sans nouvelles depuis 40 s, on relance.

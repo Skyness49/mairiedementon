@@ -50,6 +50,36 @@ Groupes par défaut (page officielle « Vos élus », menton.fr, mandat 2026) : 
 Nouvelle ressource → dépôt GitHub `Skyness49/mairiedementon`, branche `main`, build **Dockerfile**, port **3000**,
 volume persistant monté sur `/data`, variables ci-dessus, domaine en HTTPS. Healthcheck : `/healthz`.
 
+## Version PHP + reverse proxy
+
+Le dépôt contient aussi une version **PHP 8.3** du serveur, avec la même interface (`public/`) et la même API.
+
+```
+Internet ──HTTPS──▶ proxy (Caddy) ──HTTP, réseau interne──▶ app (Apache + PHP) ──▶ volume /data
+```
+
+| Fichier | Rôle |
+|---|---|
+| `php/api.php` | API : état, flux temps réel (SSE), connexion, actions, export CSV |
+| `php/lib/defauts.php` | Groupes et élus par défaut (même contenu que `lib/defaults.js`) |
+| `php/apache.conf`, `php/php.ini` | Config durcie : seuls `api.php` et `public/` sont accessibles, en-têtes de sécurité, fonctions système désactivées |
+| `php/Dockerfile` | Image `php:8.3-apache` (à construire depuis la racine : `docker build -f php/Dockerfile .`) |
+| `proxy/Caddyfile` | Reverse proxy Caddy : certificat HTTPS automatique, HSTS, compression, taille des requêtes limitée, flux SSE sans tampon |
+| `docker-compose.yml` | Les deux conteneurs ; seul le proxy publie des ports (80/443), l'appli reste sur le réseau interne |
+
+Installation sur un serveur avec Docker (DNS du domaine pointé dessus, ports 80/443 libres) :
+
+```sh
+cp .env.exemple .env      # renseigner DOMAINE et CODE_OPERATEUR
+docker compose up -d --build
+```
+
+Sur Coolify, Traefik joue déjà le rôle de reverse proxy : déployer seulement `php/Dockerfile` (port 80), sans Caddy.
+
+Différences avec Node : état dans un fichier JSON verrouillé (`flock`), le flux temps réel se reconnecte toutes les 50 s (invisible pour l'utilisateur), chaque écran connecté occupe un processus Apache (160 au maximum).
+
+Tests de la version PHP : `TP_SERVEUR=php node --test test/` (PHP installé localement), ou contre une instance **de test** déployée : `TP_URL=https://… TP_CODE=… node --test test/`.
+
 ## Développement
 
 ```sh

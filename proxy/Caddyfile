@@ -1,0 +1,31 @@
+# Reverse proxy : HTTPS automatique (Let's Encrypt), seul point d'entrée exposé.
+{$DOMAINE} {
+	request_body {
+		max_size 64KB
+	}
+	encode {
+		gzip
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/json*
+			header Content-Type application/manifest+json*
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-X-Powered-By
+	}
+	reverse_proxy app:80 {
+		# Le flux temps réel (SSE) est transmis sans attendre
+		flush_interval -1
+		transport http {
+			read_timeout 0
+		}
+	}
+	log {
+		output stdout
+	}
+}
